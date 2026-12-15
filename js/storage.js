@@ -1,60 +1,76 @@
-// ============================================================
-// storage.js
-// ------------------------------------------------------------
-// Responsibility: talk to browser localStorage.
-// - saveTransactions(): array -> JSON string -> localStorage
-// - loadTransactions(): localStorage -> JSON -> array
-//
-// Handles empty storage and corrupted data safely.
-// ============================================================
+import { CATEGORIES, KEYS, validateTransaction } from "./data.js";
 
-import { transactions, STORAGE_KEY } from "./data.js";
-
-// Save the current transactions array to localStorage.
-// JSON.stringify turns the array into a text string,
-// because localStorage can only store text.
-export function saveTransactions() {
+function readJSON(key, fallback) {
   try {
-    const text = JSON.stringify(transactions);
-    localStorage.setItem(STORAGE_KEY, text);
-  } catch (error) {
-    // Storage can fail (e.g. browser storage is full or blocked).
-    // We log it instead of crashing the whole app.
-    console.error("Could not save transactions:", error);
+    const saved = localStorage.getItem(key);
+    return saved === null ? fallback : JSON.parse(saved);
+  } catch {
+    // Invalid or blocked browser storage should not stop the rest of the app.
+    return fallback;
   }
 }
 
-// Load transactions from localStorage into the shared array.
-// Safe cases:
-// - Nothing stored yet  -> keep the empty array.
-// - Stored text is broken -> catch the error, keep empty array.
-export function loadTransactions() {
-  try {
-    const text = localStorage.getItem(STORAGE_KEY);
+function isMonth(value) {
+  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
 
-    // Empty storage: nothing to load.
-    if (text === null) {
-      return;
+export function readTransactions() {
+  const savedRecords = readJSON(KEYS.transactions, []);
+  if (!Array.isArray(savedRecords)) return [];
+
+  const seenIds = new Set();
+  return savedRecords.filter((record) => {
+    if (validateTransaction(record) || typeof record.id !== "string" || !record.id) {
+      return false;
     }
+    if (seenIds.has(record.id)) return false;
+    seenIds.add(record.id);
+    return true;
+  });
+}
 
-    // JSON.parse turns the text back into an array.
-    // If the text is corrupted, this line throws and the
-    // catch block below handles it.
-    const parsed = JSON.parse(text);
+export function saveTransactions(records) {
+  localStorage.setItem(KEYS.transactions, JSON.stringify(records));
+}
 
-    // Only accept an array. Anything else means bad data.
-    if (Array.isArray(parsed) === false) {
-      return;
-    }
-
-    // Copy the loaded items into our shared array.
-    // (We push item by item so the imported array stays the same.)
-    transactions.length = 0;
-    parsed.forEach(function (transaction) {
-      transactions.push(transaction);
-    });
-  } catch (error) {
-    console.error("Could not load transactions:", error);
-    transactions.length = 0;
+export function readBudgets() {
+  const savedBudgets = readJSON(KEYS.budgets, {});
+  if (!savedBudgets || typeof savedBudgets !== "object" || Array.isArray(savedBudgets)) {
+    return {};
   }
+
+  return Object.fromEntries(Object.entries(savedBudgets).filter(([month, amount]) =>
+    isMonth(month) && Number.isSafeInteger(amount) && amount >= 0,
+  ));
+}
+
+export function saveBudgets(budgets) {
+  localStorage.setItem(KEYS.budgets, JSON.stringify(budgets));
+}
+
+export function validateBackup(backup) {
+  const validShape = backup
+    && backup.format === "pocketledger-backup-v1"
+    && Array.isArray(backup.transactions)
+    && backup.budgets
+    && typeof backup.budgets === "object"
+    && !Array.isArray(backup.budgets);
+  if (!validShape) throw new Error("This file is not a valid PocketLedger backup.");
+
+  const seenIds = new Set();
+  for (const record of backup.transactions) {
+    const problem = validateTransaction(record);
+    const invalidId = !record || typeof record.id !== "string" || !record.id || seenIds.has(record.id);
+    if (problem || invalidId || !CATEGORIES.includes(record.category)) {
+      throw new Error("The backup contains a malformed or duplicate transaction.");
+    }
+    seenIds.add(record.id);
+  }
+
+  for (const [month, amount] of Object.entries(backup.budgets)) {
+    if (!isMonth(month) || !Number.isSafeInteger(amount) || amount < 0) {
+      throw new Error("The backup contains an invalid budget.");
+    }
+  }
+  return backup;
 }
