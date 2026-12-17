@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+/*
+  MEENPOCKET visual system: ledger paper, hairline rules, serif figures.
+  Colours are semantic, so dark mode is a token swap rather than per-component
+  overrides. Every value below is used by at least one component.
+*/
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, ui-serif, serif;
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+}
+
+:root {
+  --paper: #f6f4ee;
+  --surface: #fffefb;
+  --raised: #fbf9f3;
+  --ink: #151a17;
+  --muted: #5f6259;
+  --faint: #8b8d83;
+  --line: #e2ddd0;
+  --line-strong: #cdc7b7;
+  --primary: #16332c;
+  --primary-ink: #f4f1e8;
+  --positive: #0f6b45;
+  --negative: #a33320;
+  --warning: #96600a;
+}
+
+[data-theme="dark"] {
+  --paper: #0e1211;
+  --surface: #151a18;
+  --raised: #1a201e;
+  --ink: #edeadf;
+  --muted: #a5a89d;
+  --faint: #7d8177;
+  --line: #262d2a;
+  --line-strong: #3a423e;
+  --primary: #d3e5d8;
+  --primary-ink: #10201a;
+  --positive: #63c295;
+  --negative: #e58a72;
+  --warning: #d9a441;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-serif font-normal;
+    letter-spacing: -0.011em;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  dialog::backdrop {
+    background: rgb(9 13 11 / 0.55);
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
