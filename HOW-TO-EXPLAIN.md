@@ -1,38 +1,36 @@
-# How to explain PocketLedger
+# How to explain MEENPOCKET
 
-## A short project explanation
+## Short project explanation
 
-“PocketLedger is a personal finance tracker made with HTML, CSS, and JavaScript. HTML gives the page its structure. CSS controls its layout and colors. JavaScript reads income and expense records, checks form entries, calculates totals, and updates the page. The browser saves records locally so they remain after a refresh.”
+“MEENPOCKET is a responsive finance tracker. React displays the screens, TypeScript checks the data types, and Firebase can provide sign-in and cloud storage after a project is configured. The app saves money as whole minor units so totals avoid decimal rounding errors. It also works locally in one browser when Firebase is not configured.”
 
-## What each file is for
+## Main folders
 
-- index.html: the page structure and form fields.
-- css/style.css: the color variables, layout, buttons, charts, and responsive rules.
-- js/main.js: the user actions, such as adding a record, filtering a table, and refreshing the dashboard.
-- js/data.js: allowed categories and checks that reject invalid transaction data.
-- js/calculations.js: small functions for totals, balances, monthly spending, and categories.
-- js/storage.js: reading, saving, and checking JSON backups in local storage.
-- js/api.js: the exchange-rate request and saved-rate fallback. NGN pairs use ExchangeRate-API; other pairs use Frankfurter.
-- package.json: the start command runs the local server with Node.js.
-- server.js: serves the app on this computer so browser modules load correctly.
-- tests/finance.test.js: examples proving that the money and total calculations work.
+- `src/app`: navigation, page shell, and sign-in state.
+- `src/features`: screens for overview, transactions, budgets, settings, accounts, and administration.
+- `src/domain`: transaction types, validation schemas, dates, and money calculations. These functions can be tested without opening the website.
+- `src/data`: local browser storage and the Firebase Firestore adapter. The app chooses the cloud adapter when Firebase is configured.
+- `src/lib`: Firebase setup, CSV creation, and file downloads.
+- `src/ui`: shared buttons, dialogs, panels, and messages.
+- `functions/src`: server-side account access and opt-in reminder functions.
+- `firestore.rules`: checks which signed-in account can read and change cloud records.
 
 ## Follow one transaction
 
-1. The user fills the form in index.html.
-2. The submit handler in js/main.js changes the naira amount to kobo and calls validateTransaction.
-3. A valid record is added to the records array.
-4. saveTransactions writes the array to local storage.
-5. renderPage recalculates the balance and asks the render functions to update the chart and tables.
+1. A screen collects the description, amount, date, category, and type.
+2. A Zod schema checks the form before saving.
+3. `parseAmountToMinor` converts the entered amount to an integer such as kobo or cents.
+4. The active finance store saves the record. The local store uses browser storage; the cloud store writes beneath the signed-in user’s Firestore path.
+5. React Query refreshes the screen, and pure calculation functions update totals and charts.
 
-## Why store kobo?
+## Why amounts use whole numbers
 
-JavaScript decimal numbers can have small rounding errors. Storing whole kobo makes additions exact. The app divides by 100 only when it displays a naira amount.
+Computers cannot represent every decimal fraction exactly. Storing ₦12.34 as 1234 kobo keeps addition exact. The display formatter divides the integer by 100 only when it shows the amount.
 
-## Why is there a local server?
+## What happens with cloud accounts
 
-Browsers restrict JavaScript modules when a page is opened directly from a file. `npm start` runs server.js, which uses Node.js to serve the files from http://localhost:8000.
+Firebase is optional until the owner configures a project. Email and password sign-in, email verification, and password reset are supported. Firestore rules require the record owner’s UID and validate stored fields. A user can export a JSON backup or a formula-safe CSV file. Cloud backup restores are atomic and capped at 450 writes.
 
-## How to change the design
+## Run and verify
 
-Open css/style.css. The first section holds the main colors. The later @media sections change the sidebar, grid, and filters for narrower screens. The PocketLedger logo is a small SVG in index.html: its book outline and ruled lines point to the ledger idea without an image package.
+Install dependencies with `npm install`, then start the app with `npm run dev`. Open the local address printed in the terminal. `npm test` runs the unit tests, and `npm run build` creates a production build. The README explains which Firebase settings are still needed.
