@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Navigate, NavLink, Outlet } from "react-router-dom";
 
 import { useSettings } from "../data/queries";
+import { useAuth } from "./AuthContext";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview", end: true },
@@ -29,9 +30,16 @@ function navClass({ isActive }: { isActive: boolean }): string {
 }
 
 export function AppShell() {
+  const auth = useAuth();
   const settings = useSettings();
   const preference = settings.data?.theme ?? "system";
   const currency = settings.data?.currency ?? "NGN";
+
+  if (auth.configured && auth.loading) {
+    return <p role="status" className="p-8 text-sm text-muted">Checking your account…</p>;
+  }
+  if (auth.configured && !auth.user) return <Navigate to="/account" replace />;
+  if (auth.configured && !auth.user?.emailVerified) return <Navigate to="/account" replace />;
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -70,10 +78,11 @@ export function AppShell() {
 
         <div className="mt-auto space-y-2 border-t border-line pt-4 text-xs text-muted">
           <p className="inline-flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
-            Local mode
+            <span className={`h-1.5 w-1.5 rounded-full ${auth.configured ? "bg-positive" : "bg-warning"}`} aria-hidden="true" />
+            {auth.configured ? "Cloud account" : "Local mode"}
           </p>
-          <p>Records stay in this browser. Sign-in and cloud sync arrive with Firebase.</p>
+          <p>{auth.configured ? auth.user?.email : "Records stay in this browser until Firebase is configured."}</p>
+          {auth.configured && <button type="button" className="underline underline-offset-4" onClick={() => void auth.signOutUser()}>Sign out</button>}
         </div>
       </aside>
 
@@ -110,7 +119,7 @@ export function AppShell() {
         </main>
 
         <footer className="border-t border-line px-4 py-4 text-xs text-muted sm:px-6 lg:px-10">
-          MEENPOCKET · Amounts shown in {currency} · Data stored on this device
+          MEENPOCKET · Amounts shown in {currency} · {auth.configured ? "Private cloud account" : "Local browser data"}
         </footer>
       </div>
     </div>

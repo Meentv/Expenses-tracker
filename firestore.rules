@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(userId) {
+      let statusPath = /databases/$(database)/documents/account_status/$(userId);
+      return request.auth != null
+        && request.auth.uid == userId
+        && (!exists(statusPath) || get(statusPath).data.disabled != true);
+    }
+
+    function validUserSettings() {
+      return request.resource.data.keys().hasAll(['currency', 'theme', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['currency', 'theme', 'updatedAt', 'emailReminders'])
+        && request.resource.data.currency in ['NGN', 'USD', 'GBP', 'EUR']
+        && request.resource.data.theme in ['light', 'dark', 'system']
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 40
+        && (!('emailReminders' in request.resource.data) || request.resource.data.emailReminders is bool);
+    }
+
+    function validTransaction(userId) {
+      return request.resource.data.keys().hasAll([
+          'ownerId', 'type', 'title', 'amountMinor', 'currency', 'categoryId',
+          'date', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerId', 'type', 'title', 'amountMinor', 'currency', 'categoryId',
+          'date', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.ownerId == userId
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.amountMinor is int
+        && request.resource.data.amountMinor > 0
+        && request.resource.data.amountMinor <= 9007199254740991
+        && request.resource.data.currency in ['NGN', 'USD', 'GBP', 'EUR']
+        && request.resource.data.categoryId is string
+        && request.resource.data.categoryId.size() > 0
+        && request.resource.data.categoryId.size() <= 40
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 240
+        && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() <= 40
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 40;
+    }
+
+    function validBudget(userId, budgetId) {
+      return request.resource.data.keys().hasAll([
+          'ownerId', 'month', 'limitMinor', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerId', 'month', 'limitMinor', 'createdAt', 'updatedAt', 'categoryId'
+        ])
+        && request.resource.data.ownerId == userId
+        && request.resource.data.month is string
+        && request.resource.data.month.matches('^\\d{4}-\\d{2}$')
+        && budgetId == request.resource.data.month
+        && request.resource.data.limitMinor is int
+        && request.resource.data.limitMinor > 0
+        && request.resource.data.limitMinor <= 9007199254740991
+        && request.resource.data.createdAt is string
+        && request.resource.data.createdAt.size() <= 40
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 40
+        && (!('categoryId' in request.resource.data)
+          || (request.resource.data.categoryId is string && request.resource.data.categoryId.size() <= 40));
+    }
+
+    match /users/{userId} {
+      allow get: if signedInAs(userId);
+      allow list, delete: if false;
+      allow create, update: if signedInAs(userId) && validUserSettings();
+
+      match /transactions/{transactionId} {
+        allow read: if signedInAs(userId);
+        allow create, update: if signedInAs(userId) && validTransaction(userId);
+        allow delete: if signedInAs(userId);
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if signedInAs(userId);
+        allow create, update: if signedInAs(userId) && validBudget(userId, budgetId);
+        allow delete: if signedInAs(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

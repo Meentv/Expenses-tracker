@@ -55,14 +55,12 @@ describe("transactionFormSchema", () => {
 });
 
 describe("budgetFormSchema", () => {
-  it("accepts a category and a positive amount", () => {
-    expect(budgetFormSchema.safeParse({ categoryId: "food", amount: "50000" }).success).toBe(true);
+  it("accepts one monthly amount without a category", () => {
+    expect(budgetFormSchema.safeParse({ amount: "50000" }).success).toBe(true);
   });
 
-  it("rejects an unknown category", () => {
-    expect(
-      budgetFormSchema.safeParse({ categoryId: "unknown", amount: "50000" }).success,
-    ).toBe(false);
+  it("rejects an invalid amount", () => {
+    expect(budgetFormSchema.safeParse({ amount: "0" }).success).toBe(false);
   });
 });
 
@@ -80,6 +78,21 @@ describe("exportBundleSchema", () => {
       settings: { currency: "NGN", theme: "system" },
     });
 
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects duplicate record IDs before a restore", () => {
+    const record = {
+      id: "same", ownerId: "local-owner", type: "expense", title: "Meal", amountMinor: 100,
+      currency: "NGN", categoryId: "food", date: "2026-12-17", notes: "", createdAt: "now", updatedAt: "now",
+    };
+    const result = exportBundleSchema.safeParse({
+      version: 1,
+      exportedAt: "2026-12-17T00:00:00.000Z",
+      transactions: [record, record],
+      budgets: [],
+      settings: { currency: "NGN", theme: "system" },
+    });
     expect(result.success).toBe(false);
   });
 });

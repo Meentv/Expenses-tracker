@@ -1,104 +1,70 @@
 # MEENPOCKET
 
-A personal financial management app for Nigerian households: record income and expenses, set
-monthly limits per category, and see where the month actually went.
+MEENPOCKET is a personal ledger for recording income and expenses, checking the balance implied by those records, and reviewing monthly spending. Its product direction comes from a student project presentation. The presentation's audiences and benefits are hypotheses; no interviews have been completed, and its sample figures are not real user data.
 
-This repository is being rebuilt from a single-file vanilla-JavaScript assignment into a
-typed, tested product. This branch (`meenpocket-rebuild`) contains the new foundation and the
-core ledger workflows. Firebase is the planned backend and is **not connected yet** — see
-[What is not built yet](#what-is-not-built-yet).
+## What the app does
 
-## What works today
+- Records income and expenses with a date, category and optional note.
+- Lets the user search, filter, edit and delete transactions.
+- Calculates the **recorded balance** as recorded income minus recorded expenses. It is not a bank balance.
+- Shows category totals and a six-month spending trend from saved records.
+- Supports one overall budget for each month.
+- Exports and imports a validated JSON backup and provides formula-safe CSV transaction export.
+- Supports local browser mode when Firebase configuration is absent.
+- Supports Firebase email/password accounts, email verification, password reset and owner-scoped Firestore after project settings are supplied.
 
-- **Overview** — net position, income and spending for any month, budget status, spending by
-  category, and the month's latest records. Every figure is calculated from your ledger.
-- **Transactions** — record income or expenses, edit, delete (with confirmation), search across
-  descriptions, notes and categories, filter by type, category and date range, and sort.
-- **Budgets** — a monthly limit per spending category, measured against recorded expenses, with
-  within / close / over states and a remaining amount.
-- **Settings** — light, dark or system appearance; display currency; JSON export; validated JSON
-  import; and clearing local records.
-- **Accessibility** — labelled fields, visible focus, native dialog focus trapping, table
-  captions, and status messages announced through a live region.
-- **Responsive layout** — a rail on desktop, a top navigation on tablet and mobile.
+All money values use integer minor units. A user never supplies an owner ID to select Firestore records; the current Firebase Authentication UID determines the path.
 
-Money is stored as integer minor units (kobo) and only formatted at the edge, so totals never
-drift the way floating-point naira do.
-
-## Run it locally
+## Start in local mode
 
 Requirements: Node.js 22 or newer.
 
-```sh
+```powershell
 npm install
-npm run dev          # http://localhost:3000
+npm run dev
 ```
 
-Other commands:
+Local mode saves data in browser local storage. It does not encrypt or sync those records. Export a backup before clearing browser storage.
 
-```sh
-npm test             # Vitest: domain rules (money, dates, calculations, filters, schemas)
-npm run typecheck    # tsc --noEmit
-npm run build        # type check, then production build into dist/
+## Use Firebase emulators
+
+Copy `.env.emulator.example` to `.env.local`, then start the Firebase emulators and Vite in separate terminals:
+
+```powershell
+npm run emulators
+npm run dev
 ```
 
-## Project structure
+The environment example uses a demo project ID and fake keys. It must never be used as production configuration. Emulator rules tests require a compatible Java runtime; see [Firebase setup](docs/FIREBASE-INTEGRATION.md) for the current environment limitation.
 
+## Commands
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+npm run test:rules
+npm run test:functions
+Set-Location functions; npm install; npm run typecheck; npm run build
 ```
-src/
-  app/          App shell, router and providers
-  features/     One folder per product area (overview, transactions, budgets, settings)
-  domain/       Pure business rules: money, periods, calculations, filters, validation schemas
-  data/         FinanceStore interface, the local implementation, and TanStack Query hooks
-  ui/           Shared primitives: Button, Panel, Field, Dialog, EmptyState, Toast
-  lib/          Small helpers (file download)
-  styles/       Design tokens and base styles (Tailwind v4)
+
+## Main folders
+
+```text
+src/app/             app routes, Firebase auth context and layout
+src/data/            FinanceStore, local storage, Firestore adapter and queries
+src/domain/          money, dates, calculations, schemas and unit tests
+src/features/        account, admin, overview, transactions, budgets and settings screens
+src/lib/             Firebase initialization, CSV safety and file download helpers
+functions/src/       trusted admin and opted-in SenderKit reminder functions
+firestore.rules      owner checks and document validation
+docs/                setup, security and product notes
 ```
 
-Rules that keep it maintainable:
+## Before using a real Firebase project
 
-- `domain/` has no React and no storage. It is pure and unit tested.
-- Components never touch browser storage directly; they call hooks in `data/queries.ts`.
-- All financial reads and writes go through the `FinanceStore` interface in
-  `src/data/financeStore.ts`. Today `localStore` implements it; a Firestore implementation can
-  replace it without changing a single component.
+No Firebase project is connected yet. Sign in to Firebase CLI, create/select a reviewed development project, choose a Firestore Standard location, enable Email/Password, set the public web config, run emulator security tests, then deploy rules and indexes to that project. Do not add service account keys or SenderKit secrets to Git or Vite variables. Provider, App Check, admin and deployment steps are described in [docs/FIREBASE-INTEGRATION.md](docs/FIREBASE-INTEGRATION.md) and [docs/SECURITY-AND-MESSAGING.md](docs/SECURITY-AND-MESSAGING.md).
 
-## Data model
+## Design and product truth
 
-| Record | Key fields |
-| --- | --- |
-| Transaction | `ownerId`, `type` (`income`/`expense`), `title`, `amountMinor`, `currency`, `categoryId`, `date` (`YYYY-MM-DD`), `notes`, timestamps |
-| Budget | `ownerId`, `month` (`YYYY-MM`), `categoryId`, `limitMinor`, timestamps |
-| Settings | `currency`, `theme` |
-
-Every record carries `ownerId` from the first day, so ownership survives the move to Firestore
-where the owner becomes the signed-in uid.
-
-## Privacy and limits of this build
-
-- Records live in this browser's `localStorage` under `meenpocket.*.v1` keys.
-- They are **not** encrypted, not synced, and not recoverable if the browser's storage is cleared
-  without an export. Settings → Export JSON creates the only copy that leaves the device.
-- There is no account, no password, and no server. Nothing here claims otherwise: the app labels
-  itself "Local mode" and Settings explains that cloud sync is not connected.
-- Importing a backup replaces every record on the device; the file is validated against a schema
-  before anything is written, and records are re-owned to the current user.
-
-## What is not built yet
-
-- Firebase Authentication (email, Google, phone, Apple), Firestore sync, Cloud Functions, App
-  Check, and the administrator area.
-- Cross-device access, recurring transactions, financial goals, reports/charts, notifications,
-  and Playwright end-to-end tests.
-- A Vercel deployment. No `vercel.json` or deployment configuration exists in this repository
-  yet, so there is no production URL to point at.
-
-[docs/FIREBASE-INTEGRATION.md](docs/FIREBASE-INTEGRATION.md) describes exactly where Firebase
-plugs in and what has to be true before any of it is called done.
-
-## Archived documentation
-
-`IMPLEMENTATION-PLAN.md`, `PRESENTATION-GUIDE.md`, `HOW-TO-EXPLAIN.md`, `AI-LEARNING-JOURNAL.md`
-and `TESTING.md` document the earlier vanilla-JavaScript assignment version. They are kept for
-history and do not describe this build. Their claims — including a "46 logic checks" figure —
-refer to the previous code.
+The layout uses a ledger-like type hierarchy, generous space, one clear monthly limit, direct financial labels and responsive navigation. Charts show saved records only. Empty accounts do not display invented values. The presentation's sample figures and proposed success criteria are not presented as measured outcomes.

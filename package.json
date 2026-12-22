@@ -8,13 +8,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "emulators": "npx --yes --cache .npm-cache firebase-tools@latest emulators:start --project demo-meenpocket",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run src/domain src/data/authErrors.test.ts src/data/firestoreStore.test.ts src/lib/firebaseConfig.test.ts src/lib/csv.test.ts functions/src/reminderService.test.ts",
+    "test:rules": "npx --yes --cache .npm-cache firebase-tools@latest emulators:exec --project demo-meenpocket --only firestore \"vitest run src/data/firestoreRules.test.ts\"",
+    "test:functions": "vitest run functions/src/reminderService.test.ts",
     "test:watch": "vitest"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.22",
     "@tanstack/react-query": "^5.108.7",
+    "firebase": "^13.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.93.0",
@@ -22,6 +26,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

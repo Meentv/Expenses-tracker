@@ -1,109 +1,123 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useAuth } from "../app/AuthContext";
 import type { BudgetDraft, ExportBundle, TransactionDraft, UserSettings } from "../domain/types";
-import { LOCAL_OWNER_ID, type FinanceStore } from "./financeStore";
+import { LOCAL_OWNER_ID } from "./financeStore";
+import { firestoreStore } from "./firestoreStore";
 import { localStore } from "./localStore";
 
-/**
- * Single swap point for the backend. Replacing `localStore` with a Firestore
- * implementation is the only change needed to move data into the cloud.
- */
-const store: FinanceStore = localStore;
-
-export const queryKeys = {
-  transactions: ["transactions", LOCAL_OWNER_ID] as const,
-  budgets: ["budgets", LOCAL_OWNER_ID] as const,
-  settings: ["settings"] as const,
-};
+function useFinanceContext() {
+  const auth = useAuth();
+  return {
+    ownerId: auth.configured ? auth.user?.uid ?? "" : LOCAL_OWNER_ID,
+    store: auth.configured ? firestoreStore : localStore,
+    enabled: !auth.configured || Boolean(auth.user?.emailVerified),
+  };
+}
 
 export function useTransactions() {
+  const { ownerId, store, enabled } = useFinanceContext();
   return useQuery({
-    queryKey: queryKeys.transactions,
-    queryFn: () => store.listTransactions(LOCAL_OWNER_ID),
+    queryKey: ["transactions", ownerId],
+    queryFn: () => store.listTransactions(ownerId),
+    enabled,
   });
 }
 
 export function useBudgets() {
+  const { ownerId, store, enabled } = useFinanceContext();
   return useQuery({
-    queryKey: queryKeys.budgets,
-    queryFn: () => store.listBudgets(LOCAL_OWNER_ID),
+    queryKey: ["budgets", ownerId],
+    queryFn: () => store.listBudgets(ownerId),
+    enabled,
   });
 }
 
 export function useSettings() {
+  const { ownerId, store, enabled } = useFinanceContext();
   return useQuery({
-    queryKey: queryKeys.settings,
+    queryKey: ["settings", ownerId],
     queryFn: () => store.readSettings(),
+    enabled,
   });
 }
 
 export function useCreateTransaction() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (draft: TransactionDraft) => store.createTransaction(LOCAL_OWNER_ID, draft),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.transactions }),
+    mutationFn: (draft: TransactionDraft) => store.createTransaction(ownerId, draft),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["transactions", ownerId] }),
   });
 }
 
 export function useUpdateTransaction() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, draft }: { id: string; draft: TransactionDraft }) =>
-      store.updateTransaction(LOCAL_OWNER_ID, id, draft),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.transactions }),
+      store.updateTransaction(ownerId, id, draft),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["transactions", ownerId] }),
   });
 }
 
 export function useDeleteTransaction() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => store.deleteTransaction(LOCAL_OWNER_ID, id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.transactions }),
+    mutationFn: (id: string) => store.deleteTransaction(ownerId, id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["transactions", ownerId] }),
   });
 }
 
 export function useSaveBudget() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (draft: BudgetDraft) => store.saveBudget(LOCAL_OWNER_ID, draft),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.budgets }),
+    mutationFn: (draft: BudgetDraft) => store.saveBudget(ownerId, draft),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["budgets", ownerId] }),
   });
 }
 
 export function useDeleteBudget() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => store.deleteBudget(LOCAL_OWNER_ID, id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.budgets }),
+    mutationFn: (id: string) => store.deleteBudget(ownerId, id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["budgets", ownerId] }),
   });
 }
 
 export function useSaveSettings() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (settings: UserSettings) => store.saveSettings(settings),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", ownerId] }),
   });
 }
 
 export function useExportData() {
+  const { ownerId, store } = useFinanceContext();
   return useMutation({
-    mutationFn: () => store.exportAll(LOCAL_OWNER_ID),
+    mutationFn: () => store.exportAll(ownerId),
   });
 }
 
 export function useImportData() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (bundle: ExportBundle) => store.importAll(LOCAL_OWNER_ID, bundle),
+    mutationFn: (bundle: ExportBundle) => store.importAll(ownerId, bundle),
     onSuccess: () => queryClient.invalidateQueries(),
   });
 }
 
 export function useClearData() {
+  const { ownerId, store } = useFinanceContext();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => store.clearAll(LOCAL_OWNER_ID),
+    mutationFn: () => store.clearAll(ownerId),
     onSuccess: () => queryClient.invalidateQueries(),
   });
 }

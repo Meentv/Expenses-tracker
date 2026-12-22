@@ -1,141 +1,85 @@
-# Firebase integration guide (next stage)
+# Firebase setup and current limits
 
-This document is the contract for adding Firebase without disturbing the product code. It is
-written for whoever implements the backend — including an assistant — and for the person who has
-to explain it.
+The app has email/password Firebase Authentication, email verification and reset flows, an owner-scoped Firestore adapter, App Check client support, Cloud Functions, and prototype Firestore rules. Local development can use emulators without a real Firebase project.
 
-Nothing in this file is implemented yet. Do not mark any item complete until it has been verified
-against the emulator **and** the real project.
+No Firebase account is logged in from the current development environment. No production project, Firestore database, provider, App Check key, SenderKit secret, or deployment has been created or verified. Do not treat cloud mode as ready until the steps below are complete.
 
-## 1. The one seam that matters
+## Local emulators
 
-All financial data access goes through `FinanceStore` (`src/data/financeStore.ts`):
+Requirements: Node.js 22 or newer and a Firebase CLI compatible Java runtime. At the time this build was checked, the installed Java was 8 and the current Firebase CLI required Java 25, so emulator-backed rules tests could not run here.
 
-```ts
-listTransactions(ownerId)      createTransaction(ownerId, draft)
-updateTransaction(ownerId, id, draft)   deleteTransaction(ownerId, id)
-listBudgets(ownerId)           saveBudget(ownerId, draft)      deleteBudget(ownerId, id)
-readSettings()                 saveSettings(settings)
-exportAll(ownerId)             importAll(ownerId, bundle)      clearAll(ownerId)
-```
+1. Copy the emulator-only example into the ignored local environment file:
 
-`src/data/localStore.ts` implements it on `localStorage`. To move to Firestore:
-
-1. Add `src/data/firebase.ts` that initialises the app from `import.meta.env.VITE_FIREBASE_*`.
-2. Add `src/data/firestoreStore.ts` implementing the same interface with the Admin-free web SDK.
-3. Swap the one line in `src/data/queries.ts`:
-
-   ```ts
-   const store: FinanceStore = localStore;   // → firestoreStore
+   ```powershell
+   Copy-Item .env.emulator.example .env.local
    ```
 
-4. Pass the signed-in `uid` as `ownerId` instead of `LOCAL_OWNER_ID`.
+2. Start Authentication, Firestore, and Functions emulators:
 
-Components, hooks and tests do not change. If an implementation requires editing a page
-component to make data work, the seam has been broken — fix the store instead.
+   ```powershell
+   npm run emulators
+   ```
 
-## 2. Data model to create in Firestore
+3. In another terminal, start the Vite app:
 
-Use per-user documents so a security rule is a path check rather than a filter:
+   ```powershell
+   npm run dev
+   ```
 
-```
-users/{uid}                          profile: displayName, createdAt, settings{currency, theme}
-users/{uid}/transactions/{txId}      ownerId, type, title, amountMinor, currency,
-                                     categoryId, date, notes, createdAt, updatedAt
-users/{uid}/budgets/{budgetId}       ownerId, month, categoryId, limitMinor, timestamps
-audit_logs/{logId}                   actorUid, action, target, at (admin actions only)
-```
+The demo project ID and fake public keys in `.env.emulator.example` are for emulators only. Never copy those values into a production app.
 
-- `ownerId` is still written, even though the path implies it, so exports and admin tooling can
-  verify ownership independently of the path.
-- Store `amountMinor` as a **number** (integer kobo). Never store formatted strings.
-- Timestamps: keep ISO strings for parity with the current model, or move to `serverTimestamp()`
-  and update the TypeScript types in one place. Do not mix both in one collection.
-- Indexes needed: `transactions` by `date desc` (and `type`/`categoryId` if those filters move
-  server-side); `budgets` by `month` + `categoryId`. Commit them in `firestore.indexes.json`.
-- Budget documents must be unique per `month` + `categoryId`; use a deterministic document id
-  (`${month}_${categoryId}`) so `saveBudget` stays an upsert, exactly as it is locally.
+## Create and connect a development project
 
-## 3. Security rules (minimum, test before trusting)
+First sign in to Firebase CLI yourself in a terminal that can open a browser:
 
-```
-match /users/{uid}/{document=**} {
-  allow read, write: if request.auth != null && request.auth.uid == uid;
-}
+```powershell
+npx --yes firebase-tools@latest login
+npx --yes firebase-tools@latest login:list
 ```
 
-Plus, for every write:
+Choose a unique lowercase project ID, 6–30 characters. Create the project with `projects:create`, then register a Web app and copy its public settings into `.env.local`. Firebase web keys are public app identifiers; never place Admin credentials in `VITE_*` variables.
 
-- Validate field types and allowed values (`type in ['income','expense']`,
-  `amountMinor is int && amountMinor > 0`, `date` matches `^\d{4}-\d{2}-\d{2}$`).
-- Reject unknown fields and oversized strings (title ≤ 80, notes ≤ 240).
-- Deny client writes to any field that grants a role. Custom claims are set only by a trusted
-  process; a normal user must never be able to write `admin`.
-- Deny deletes of `audit_logs` from clients.
+In Firebase Console, create the default Firestore database in the Standard edition and select its location before storing real data. The correct region is an account and product choice; it must be selected before deployment. Enable Email/Password in Authentication and add the production and preview domains to Authorized Domains. The current code does not enable Google, Apple, or phone sign-in; configure and verify each provider before adding a UI button. Phone authentication may require a paid Firebase plan and sends real SMS.
 
-Write rules tests with `@firebase/rules-unit-testing` covering: unauthenticated read/write,
-cross-user read/write, privilege escalation, malformed documents, and valid documents.
+Run `npm run test:rules` against the emulator before deploying rules. Then use Firebase CLI to deploy only rules and indexes after reviewing the real project ID and Firestore database. Do not deploy sample rules to a project containing other applications.
 
-## 4. Authentication
+## App Check
 
-Providers, in the order they should be enabled and verified:
+Register the web app in Firebase App Check and use reCAPTCHA v3. Put the site key in `VITE_FIREBASE_APP_CHECK_SITE_KEY`. Start in monitoring mode, inspect legitimate traffic, and only enforce after the application and production domains are verified. Emulator mode skips App Check.
 
-1. Email + password (registration, verification email, password reset, session persistence).
-2. Google.
-3. Phone (reCAPTCHA, authorised domains, SMS quotas; requires the Blaze plan in production).
-4. Apple (requires a paid Apple Developer account; if that is unavailable, leave it documented
-   as not enabled rather than pretending).
+App Check is an additional request signal. Authentication and the Firestore rules remain the access controls.
 
-Rules for the implementation:
+## Storage model
 
-- Passwords are handled only by Firebase Authentication. Never store, log, or transmit them
-  through application code.
-- Add an `AuthProvider` and protected routes; the app shell currently assumes a local owner, so
-  the shell needs a signed-out state and a sign-in route.
-- Map Firebase error codes to plain messages (wrong password, too many attempts, unverified
-  email).
-- Account deletion must delete the user's Firestore data first, then the Auth user, and record
-  the action.
+```text
+users/{uid}                            currency, theme, emailReminders, updatedAt
+users/{uid}/transactions/{transactionId}
+users/{uid}/budgets/{YYYY-MM}
+notificationDeliveries/{uid_month}     server-only delivery state and message ID
+audit_logs/{logId}                     server-only account access changes
+```
 
-## 5. Administrator
+The Firestore adapter derives the signed-in UID and rejects caller-supplied owner IDs that do not match. It validates records as they are read, pages transaction reads in batches, and stores amounts as integer minor units plus a currency code. One monthly budget applies to all expense categories. When legacy category budgets are read or imported, their limits are combined for that month.
 
-- Assign the `admin` custom claim with the Admin SDK from a one-off bootstrap script that reads
-  `ADMIN_EMAIL` / `ADMIN_PASSWORD` from the operator's own environment, is idempotent, and
-  refuses to run if an admin already exists. Delete or disable the script after setup.
-- No public admin registration route. No administrator credentials in the repository, in the
-  environment Git repository, or in the client bundle.
-- Admins must not automatically read private financial records. Any support access needs an
-  explicit, time-boxed, audited action — log it in `audit_logs` with actor, target and reason.
-- Keep the admin area separate from the user app, with its own route guard that checks the claim
-  server-side as well as in the UI.
+Import validates the complete backup, including unique record IDs, remaps local `local-owner` records to the current signed-in UID, and replaces cloud records in one atomic batch. The restore is limited to 450 writes so Firestore's batch limit is not reached. A backup from a different cloud account is rejected.
 
-## 6. App Check and abuse limits
+## Admin access
 
-- Register reCAPTCHA v3 for the web app, test with a debug token, monitor, then enforce.
-- App Check is an additional layer: it does not replace Authentication or security rules.
-- Rate-limit sensitive callables (admin actions, exports) in Cloud Functions.
-- Keep all secrets in the platform secret store; only the public web config belongs in the
-  client, and even that must come from environment variables, never hardcoded.
+`setAccountAccess` requires an Admin SDK custom claim. It can enable or disable an account and writes actor, target, action and reason to a server-only audit record. It cannot browse transactions, notes, budgets or exports.
 
-## 7. Settings and currency
+After the Firebase project and verified account exist, bootstrap one admin with the Google Cloud ADC credential flow and the explicit user ID:
 
-`readSettings`/`saveSettings` currently live in `localStorage`. Move them to
-`users/{uid}` and keep the same shape. Currency remains a display preference — no conversion
-is performed anywhere, and the UI already says so.
+```powershell
+gcloud auth application-default login
+$env:GCLOUD_PROJECT = "your-reviewed-project-id"
+Set-Location functions
+npm run grant-admin -- <verified-user-uid> --confirm-admin-claim
+```
 
-## 8. Emulator-first workflow
+The script refuses an empty project or missing confirmation flag. Never grant the claim to an account before confirming its UID and email.
 
-1. `firebase init emulators` for Auth, Firestore and Functions.
-2. Point the client at the emulators when `VITE_USE_EMULATORS=1`.
-3. Develop and run rules tests against the emulator.
-4. Only then create the real project, enable providers, deploy rules and indexes, and repeat the
-   manual verification in the real environment.
+## Verification status
 
-## 9. Definition of done for this stage
-
-- The same interface, no page-component changes.
-- Rules tests pass, including the cross-user and privilege-escalation cases.
-- A second account cannot read or write the first account's records — demonstrated, not assumed.
-- Sign-in, sign-out, verification, reset and account deletion all work in the real project.
-- Admin claim provisioning verified; no credentials anywhere in git.
-- README, this file and the environment setup notes updated to describe what is actually true.
+- Frontend typecheck and unit tests are run in the project.
+- Firebase emulator rules tests are present but require the current Firebase CLI runtime; the available Java 8 runtime is too old for the installed CLI.
+- Two-account cloud sync, provider setup, App Check enforcement, admin provisioning and production deployment remain unverified until a Firebase project is configured.

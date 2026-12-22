@@ -38,7 +38,6 @@ export const transactionFormSchema = z
 export type TransactionFormValues = z.infer<typeof transactionFormSchema>;
 
 export const budgetFormSchema = z.object({
-  categoryId: z.string().refine((value) => categoryIds.has(value), "Choose a category."),
   amount: amountField,
 });
 
@@ -47,7 +46,7 @@ export type BudgetFormValues = z.infer<typeof budgetFormSchema>;
 const currencySchema = z.enum(["NGN", "USD", "GBP", "EUR"]);
 const themeSchema = z.enum(["light", "dark", "system"]);
 
-const transactionSchema = z.object({
+export const transactionSchema = z.object({
   id: z.string().min(1),
   ownerId: z.string().min(1),
   type: z.enum(["income", "expense"]),
@@ -61,11 +60,11 @@ const transactionSchema = z.object({
   updatedAt: z.string().min(1),
 });
 
-const budgetSchema = z.object({
+export const budgetSchema = z.object({
   id: z.string().min(1),
   ownerId: z.string().min(1),
   month: z.string().regex(/^\d{4}-\d{2}$/),
-  categoryId: z.string().min(1),
+  categoryId: z.string().min(1).optional(),
   limitMinor: z.number().int().positive(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
@@ -77,5 +76,18 @@ export const exportBundleSchema = z.object({
   exportedAt: z.string().min(1),
   transactions: z.array(transactionSchema),
   budgets: z.array(budgetSchema),
-  settings: z.object({ currency: currencySchema, theme: themeSchema }),
+  settings: z.object({ currency: currencySchema, theme: themeSchema, emailReminders: z.boolean().optional() }),
+}).superRefine((bundle, context) => {
+  for (const [label, records, path] of [
+    ["transaction", bundle.transactions, "transactions"],
+    ["budget", bundle.budgets, "budgets"],
+  ] as const) {
+    const ids = new Set<string>();
+    records.forEach((record, index) => {
+      if (ids.has(record.id)) {
+        context.addIssue({ code: "custom", path: [path, index, "id"], message: `Duplicate ${label} ID.` });
+      }
+      ids.add(record.id);
+    });
+  }
 });

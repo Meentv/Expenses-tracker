@@ -17,7 +17,7 @@ const STORAGE_KEYS = {
   settings: "meenpocket.settings.v1",
 } as const;
 
-const DEFAULT_SETTINGS: UserSettings = { currency: "NGN", theme: "system" };
+const DEFAULT_SETTINGS: UserSettings = { currency: "NGN", theme: "system", emailReminders: false };
 const MAX_RECORDS = 5000;
 const CURRENCIES: CurrencyCode[] = ["NGN", "USD", "GBP", "EUR"];
 const THEMES: ThemePreference[] = ["light", "dark", "system"];
@@ -88,9 +88,6 @@ function assertTransactionDraft(draft: TransactionDraft): void {
 function assertBudgetDraft(draft: BudgetDraft): void {
   if (!/^\d{4}-\d{2}$/.test(draft.month)) {
     throw new StoreError("Choose a valid month.");
-  }
-  if (!CATEGORIES.some((category) => category.id === draft.categoryId)) {
-    throw new StoreError("Choose a category for this budget.");
   }
   if (!Number.isSafeInteger(draft.limitMinor) || draft.limitMinor <= 0) {
     throw new StoreError("Enter a budget greater than zero.");
@@ -170,8 +167,20 @@ export const localStore: FinanceStore = {
   },
 
   async listBudgets(ownerId) {
-    return readList<Budget>(STORAGE_KEYS.budgets)
-      .filter((budget) => budget.ownerId === ownerId)
+    const grouped = new Map<string, Budget[]>();
+    for (const budget of readList<Budget>(STORAGE_KEYS.budgets).filter((item) => item.ownerId === ownerId)) {
+      grouped.set(budget.month, [...(grouped.get(budget.month) ?? []), budget]);
+    }
+    return [...grouped.entries()]
+      .map(([month, items]) => ({
+        ...items[0],
+        id: month,
+        month,
+        categoryId: undefined,
+        limitMinor: items.reduce((sum, item) => sum + item.limitMinor, 0),
+        createdAt: items.map((item) => item.createdAt).sort()[0],
+        updatedAt: items.map((item) => item.updatedAt).sort().at(-1) ?? items[0].updatedAt,
+      }))
       .sort((a, b) => (a.month === b.month ? 0 : a.month < b.month ? 1 : -1));
   },
 
@@ -180,110 +189,26 @@ export const localStore: FinanceStore = {
 
     const budgets = readList<Budget>(STORAGE_KEYS.budgets);
     const now = new Date().toISOString();
-    const index = budgets.findIndex(
-      (budget) =>
-        budget.ownerId === ownerId &&
-        budget.month === draft.month &&
-        budget.categoryId === draft.categoryId,
-    );
+    const existing = budgets.filter((budget) => budget.ownerId === ownerId && budget.month === draft.month);
 
     const saved: Budget = {
-      id: index === -1 ? crypto.randomUUID() : budgets[index].id,
+      id: draft.month,
       ownerId,
       month: draft.month,
-      categoryId: draft.categoryId,
       limitMinor: draft.limitMinor,
-      createdAt: index === -1 ? now : budgets[index].createdAt,
+      createdAt: existing.length === 0 ? now : existing[0].createdAt,
       updatedAt: now,
     };
 
-    if (index === -1) budgets.push(saved);
-    else budgets[index] = saved;
+    const remaining = budgets.filter((budget) => !(budget.ownerId === ownerId && budget.month === draft.month));
+    remaining.push(saved);
 
-    writeList(STORAGE_KEYS.budgets, budgets);
+    writeList(STORAGE_KEYS.budgets, remaining);
     return saved;
   },
 
   async deleteBudget(ownerId, id) {
     const budgets = readList<Budget>(STORAGE_KEYS.budgets);
     const remaining = budgets.filter(
-      (budget) => !(budget.id === id && budget.ownerId === ownerId),
-    );
-    if (remaining.length === budgets.length) {
-      throw new StoreError("That budget no longer exists.");
-    }
-    writeList(STORAGE_KEYS.budgets, remaining);
-  },
-
-  async readSettings() {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
-    if (!raw) return DEFAULT_SETTINGS;
-
-    try {
-      const parsed = JSON.parse(raw) as Partial<UserSettings>;
-      return {
-        currency: CURRENCIES.includes(parsed.currency as CurrencyCode)
-          ? (parsed.currency as CurrencyCode)
-          : DEFAULT_SETTINGS.currency,
-        theme: THEMES.includes(parsed.theme as ThemePreference)
-          ? (parsed.theme as ThemePreference)
-          : DEFAULT_SETTINGS.theme,
-      };
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
-  },
-
-  async saveSettings(settings) {
-    writeValue(STORAGE_KEYS.settings, settings);
-    return settings;
-  },
-
-  async exportAll(ownerId) {
-    const [transactions, budgets, settings] = await Promise.all([
-      localStore.listTransactions(ownerId),
-      localStore.listBudgets(ownerId),
-      localStore.readSettings(),
-    ]);
-
-    return {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      transactions,
-      budgets,
-      settings,
-    };
-  },
-
-  async importAll(ownerId, bundle) {
-    const now = new Date().toISOString();
-
-    // Records from a backup always belong to the person importing them.
-    const transactions: Transaction[] = bundle.transactions.map((record) => ({
-      ...record,
-      ownerId,
-      updatedAt: now,
-    }));
-    const budgets: Budget[] = bundle.budgets.map((budget) => ({
-      ...budget,
-      ownerId,
-      updatedAt: now,
-    }));
-
-    writeList(STORAGE_KEYS.transactions, transactions);
-    writeList(STORAGE_KEYS.budgets, budgets);
-    await localStore.saveSettings(bundle.settings);
-  },
-
-  async clearAll(ownerId) {
-    const transactions = readList<Transaction>(STORAGE_KEYS.transactions).filter(
-      (record) => record.ownerId !== ownerId,
-    );
-    const budgets = readList<Budget>(STORAGE_KEYS.budgets).filter(
-      (budget) => budget.ownerId !== ownerId,
-    );
-
-    writeList(STORAGE_KEYS.transactions, transactions);
-    writeList(STORAGE_KEYS.budgets, budgets);
-  },
-};
+      (budget) => !(budget.ownerId === ownerId && (budget.id === id || budget.month === id)),
+    )

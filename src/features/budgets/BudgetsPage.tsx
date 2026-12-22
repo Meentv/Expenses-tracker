@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { useBudgets, useDeleteBudget, useSettings, useTransactions } from "../../data/queries";
-import {
-  budgetProgress,
-  spendingByCategory,
-  type BudgetProgress,
-} from "../../domain/calculations";
-import { categoryLabel } from "../../domain/categories";
+import { budgetProgress, type BudgetProgress } from "../../domain/calculations";
 import { formatMoney } from "../../domain/money";
 import { currentMonthKey, monthLabel } from "../../domain/periods";
 import type { Budget, CurrencyCode } from "../../domain/types";
@@ -19,20 +14,8 @@ import { Panel } from "../../ui/Panel";
 import { useToast } from "../../ui/Toast";
 import { BudgetDialog } from "./BudgetDialog";
 
-function stateLabel(state: BudgetProgress["state"]): string {
-  if (state === "over") return "Over";
-  if (state === "close") return "Close";
-  return "Within";
-}
-
-function stateClass(state: BudgetProgress["state"]): string {
-  if (state === "over") return "text-negative";
-  if (state === "close") return "text-warning";
-  return "text-positive";
-}
-
-function categoryCount(count: number): string {
-  return `${count} ${count === 1 ? "category" : "categories"}`;
+function statusText(state: BudgetProgress["state"]): string {
+  return state === "over" ? "Over the limit" : state === "close" ? "Getting close" : "Within the limit";
 }
 
 export function BudgetsPage() {
@@ -42,46 +25,17 @@ export function BudgetsPage() {
   const settings = useSettings();
   const deleteBudget = useDeleteBudget();
   const { notify } = useToast();
-
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<Budget | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Budget | null>(null);
-
   const currency: CurrencyCode = settings.data?.currency ?? "NGN";
   const records = transactions.data ?? [];
-  const progress = useMemo(
-    () => budgetProgress(budgets.data ?? [], records, month),
-    [budgets.data, records, month],
-  );
-
-  const monthBudgets = useMemo(
-    () => (budgets.data ?? []).filter((budget) => budget.month === month),
-    [budgets.data, month],
-  );
-
-  const budgetTotal = progress.reduce((sum, row) => sum + row.budget.limitMinor, 0);
-  const budgetSpent = progress.reduce((sum, row) => sum + row.spentMinor, 0);
-
-  const budgetedIds = new Set(progress.map((row) => row.budget.categoryId));
-  const unbudgetedSpend = spendingByCategory(records, month)
-    .filter((item) => !budgetedIds.has(item.categoryId))
-    .reduce((sum, item) => sum + item.amountMinor, 0);
-
-  const openCreate = () => {
-    setEditing(null);
-    setDialogOpen(true);
-  };
-
-  const openEdit = (budget: Budget) => {
-    setEditing(budget);
-    setDialogOpen(true);
-  };
+  const progress = useMemo(() => budgetProgress(budgets.data ?? [], records, month)[0] ?? null, [budgets.data, records, month]);
 
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     try {
       await deleteBudget.mutateAsync(pendingDelete.id);
-      notify("Budget removed.");
+      notify("Monthly budget removed.");
       setPendingDelete(null);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not remove the budget.", "error");
@@ -89,166 +43,79 @@ export function BudgetsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         eyebrow="Planning"
-        title="Budgets"
-        description="A limit per category, so overspending shows up before the month ends."
-        actions={
-          <>
-            <MonthPicker id="budgets-month" value={month} onChange={setMonth} />
-            <Button variant="primary" onClick={openCreate}>
-              Set a budget
-            </Button>
-          </>
-        }
+        title="Monthly budget"
+        description="One clear limit for all recorded spending this month."
+        actions={<MonthPicker id="budgets-month" value={month} onChange={setMonth} />}
       />
 
-      <section
-        aria-label={`Budget summary for ${monthLabel(month)}`}
-        className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3"
-      >
-        <div className="bg-surface p-5">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-faint">Budgeted</p>
-          <p className="mt-2 font-serif text-2xl leading-none tnum">
-            {formatMoney(budgetTotal, currency)}
-          </p>
-          <p className="mt-2 text-xs text-muted">{categoryCount(monthBudgets.length)}</p>
+      <section className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(15rem,0.7fr)]" aria-label={`Budget for ${monthLabel(month)}`}>
+        <div className="relative overflow-hidden rounded-lg border border-line bg-surface p-6 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.18em] text-faint">{monthLabel(month)}</p>
+              <h2 className="mt-2 font-serif text-2xl text-ink">{progress ? formatMoney(progress.budget.limitMinor, currency) : "Your limit"}</h2>
+              <p className="mt-2 text-sm text-muted">Overall limit across every spending category.</p>
+            </div>
+            {progress ? (
+              <Button variant="secondary" onClick={() => setDialogOpen(true)}>Edit limit</Button>
+            ) : (
+              <Button variant="primary" onClick={() => setDialogOpen(true)}>Set a limit</Button>
+            )}
+          </div>
+
+          {budgets.isPending ? (
+            <p role="status" className="mt-10 text-sm text-muted">Reading this month’s budget…</p>
+          ) : budgets.isError ? (
+            <p role="alert" className="mt-8 text-sm text-negative">{budgets.error instanceof Error ? budgets.error.message : "The budget could not be read."}</p>
+          ) : !progress ? (
+            <EmptyState title="No limit set" description="Choose a monthly limit to compare with the expenses you record." />
+          ) : (
+            <div className="mt-10 border-t border-line pt-5">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.16em] text-faint">Spent so far</p>
+                  <p className="mt-1 font-serif text-3xl text-ink tnum">{formatMoney(progress.spentMinor, currency)}</p>
+                </div>
+                <p className={`pb-1 text-sm font-medium ${progress.state === "over" ? "text-negative" : progress.state === "close" ? "text-warning" : "text-positive"}`}>
+                  {statusText(progress.state)}
+                </p>
+              </div>
+              <div className="mt-5 h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, progress.percentUsed)}>
+                <div className={`h-full ${progress.state === "over" ? "bg-negative" : progress.state === "close" ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.min(100, progress.percentUsed)}%` }} />
+              </div>
+              <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm text-muted">
+                <span>{progress.percentUsed}% used</span>
+                <span>{progress.remainingMinor < 0 ? `${formatMoney(Math.abs(progress.remainingMinor), currency)} over` : `${formatMoney(progress.remainingMinor, currency)} remaining`}</span>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="bg-surface p-5">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-faint">Spent against limits</p>
-          <p className="mt-2 font-serif text-2xl leading-none tnum">
-            {formatMoney(budgetSpent, currency)}
-          </p>
-          <p className="mt-2 text-xs text-muted">
-            {budgetTotal === 0 ? "No limits yet" : `${Math.round((budgetSpent / budgetTotal) * 100)}% of budgeted`}
-          </p>
-        </div>
-        <div className="bg-surface p-5">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-faint">Outside budgets</p>
-          <p className="mt-2 font-serif text-2xl leading-none tnum">
-            {formatMoney(unbudgetedSpend, currency)}
-          </p>
-          <p className="mt-2 text-xs text-muted">Spending in unbudgeted categories</p>
-        </div>
+
+        <aside className="flex flex-col justify-between rounded-lg bg-raised p-6 sm:p-7">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-faint">How this works</p>
+            <h2 className="mt-2 font-serif text-xl text-ink">A simple monthly check</h2>
+            <p className="mt-3 text-sm leading-6 text-muted">The app adds your recorded expenses for the selected month and compares them with one limit. Income does not reduce spending here.</p>
+          </div>
+          {progress && (
+            <Button variant="ghost" className="mt-6 self-start" onClick={() => setPendingDelete(progress.budget)}>Remove this limit</Button>
+          )}
+        </aside>
       </section>
 
-      <Panel
-        title={`Limits for ${monthLabel(month)}`}
-        description="Spending is measured from your recorded expenses."
-      >
-        {budgets.isPending ? (
-          <p role="status" className="py-6 text-sm text-muted">
-            Reading your budgets…
-          </p>
-        ) : budgets.isError ? (
-          <p role="alert" className="py-2 text-sm text-negative">
-            {budgets.error instanceof Error
-              ? budgets.error.message
-              : "Your budgets could not be read."}
-          </p>
-        ) : progress.length === 0 ? (
-          <EmptyState
-            title="No limits for this month"
-            description="Set a limit on the categories you want to control — food, transport, data, anything you spend on."
-            action={
-              <Button variant="primary" onClick={openCreate}>
-                Set a budget
-              </Button>
-            }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] border-collapse text-sm">
-              <caption className="sr-only">Budgets for {monthLabel(month)}</caption>
-              <thead>
-                <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.14em] text-faint">
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Category
-                  </th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">
-                    Limit
-                  </th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">
-                    Spent
-                  </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Progress
-                  </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Status
-                  </th>
-                  <th scope="col" className="py-2 text-right font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {progress.map((row) => (
-                  <tr key={row.budget.id} className="border-b border-line/70 align-middle last:border-0">
-                    <td className="py-3 pr-3 text-ink">{categoryLabel(row.budget.categoryId)}</td>
-                    <td className="whitespace-nowrap py-3 pr-3 text-right tnum text-muted">
-                      {formatMoney(row.budget.limitMinor, currency)}
-                    </td>
-                    <td className="whitespace-nowrap py-3 pr-3 text-right tnum text-muted">
-                      {formatMoney(row.spentMinor, currency)}
-                    </td>
-                    <td className="w-40 py-3 pr-3">
-                      <div className="h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
-                        <div
-                          className={`h-full ${
-                            row.state === "over"
-                              ? "bg-negative"
-                              : row.state === "close"
-                                ? "bg-warning"
-                                : "bg-primary"
-                          }`}
-                          style={{ width: `${Math.min(100, row.percentUsed)}%` }}
-                        />
-                      </div>
-                      <p className="mt-1 text-xs text-muted">
-                        {row.state === "over"
-                          ? `${formatMoney(Math.abs(row.remainingMinor), currency)} over`
-                          : `${formatMoney(row.remainingMinor, currency)} left`}
-                      </p>
-                    </td>
-                    <td className={`whitespace-nowrap py-3 pr-3 ${stateClass(row.state)}`}>
-                      {stateLabel(row.state)}
-                    </td>
-                    <td className="whitespace-nowrap py-3 text-right">
-                      <Button size="sm" variant="ghost" onClick={() => openEdit(row.budget)}>
-                        Edit<span className="sr-only"> {categoryLabel(row.budget.categoryId)} budget</span>
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setPendingDelete(row.budget)}>
-                        Delete<span className="sr-only"> {categoryLabel(row.budget.categoryId)} budget</span>
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <Panel title="Keep the number grounded" description="A budget is a planning limit. It does not change your recorded balance or represent a bank account.">
+        <p className="text-sm leading-6 text-muted">Your balance remains the net of the income and expenses you have recorded.</p>
       </Panel>
 
-      <BudgetDialog
-        open={dialogOpen}
-        month={month}
-        existing={editing}
-        takenCategoryIds={monthBudgets.map((budget) => budget.categoryId)}
-        onClose={() => setDialogOpen(false)}
-        onSaved={notify}
-      />
-
+      <BudgetDialog open={dialogOpen} month={month} existing={progress?.budget ?? null} onClose={() => setDialogOpen(false)} onSaved={notify} />
       <ConfirmDialog
         open={pendingDelete !== null}
-        title="Remove this budget?"
-        description={
-          pendingDelete
-            ? `The limit for ${categoryLabel(pendingDelete.categoryId)} in ${monthLabel(pendingDelete.month)} will be removed. Your transactions stay.`
-            : ""
-        }
-        confirmLabel="Remove budget"
+        title="Remove this monthly limit?"
+        description={pendingDelete ? `The ${monthLabel(pendingDelete.month)} limit will be removed. Your transactions stay.` : ""}
+        confirmLabel="Remove limit"
         busy={deleteBudget.isPending}
         onConfirm={confirmDelete}
         onClose={() => setPendingDelete(null)}

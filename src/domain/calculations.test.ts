@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { budgetProgress, spendingByCategory, totals, totalsForMonth } from "./calculations";
+import { budgetProgress, spendingByCategory, spendingTrend, totals, totalsForMonth } from "./calculations";
 import type { Budget, Transaction } from "./types";
 
 const record = (overrides: Partial<Transaction> = {}): Transaction => ({
@@ -84,6 +84,23 @@ describe("spendingByCategory", () => {
   });
 });
 
+describe("spendingTrend", () => {
+  it("returns six months ending at the selected month and counts only expenses", () => {
+    expect(spendingTrend([
+      record({ amountMinor: 20_000, date: "2026-12-02" }),
+      record({ amountMinor: 9_000, date: "2026-12-03", type: "income" }),
+      record({ amountMinor: 7_000, date: "2026-10-01" }),
+    ], "2026-12")).toEqual([
+      { month: "2026-07", amountMinor: 0 },
+      { month: "2026-08", amountMinor: 0 },
+      { month: "2026-09", amountMinor: 0 },
+      { month: "2026-10", amountMinor: 7_000 },
+      { month: "2026-11", amountMinor: 0 },
+      { month: "2026-12", amountMinor: 20_000 },
+    ]);
+  });
+});
+
 describe("budgetProgress", () => {
   it("reports remaining money and a within state below 80 percent", () => {
     const [row] = budgetProgress([budget()], [record({ amountMinor: 100_000 })], "2026-12");
@@ -115,6 +132,15 @@ describe("budgetProgress", () => {
     );
 
     expect(row.spentMinor).toBe(50_000);
+  });
+
+  it("counts expenses from every category against the single monthly limit", () => {
+    const [row] = budgetProgress(
+      [budget()],
+      [record({ amountMinor: 50_000 }), record({ categoryId: "transport", amountMinor: 30_000 })],
+      "2026-12",
+    );
+    expect(row.spentMinor).toBe(80_000);
   });
 
   it("ignores budgets belonging to another month", () => {

@@ -10,3 +10,13 @@ export function downloadJson(filename: string, data: unknown): void {
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+export function downloadText(filename: string, data: string, type: string): void {
+  const blob = new Blob([data], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

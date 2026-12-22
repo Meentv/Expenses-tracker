@@ -1,4 +1,4 @@
-import { monthKeyOf } from "./periods";
+import { monthKeyOf, shiftMonth } from "./periods";
 import type { Budget, Transaction } from "./types";
 
 export interface Totals {
@@ -62,6 +62,24 @@ export function spendingByCategory(
     .sort((a, b) => b.amountMinor - a.amountMinor);
 }
 
+export interface MonthSpending {
+  month: string;
+  amountMinor: number;
+}
+
+export function spendingTrend(records: readonly Transaction[], endingMonth: string): MonthSpending[] {
+  const months = Array.from({ length: 6 }, (_, index) => shiftMonth(endingMonth, index - 5));
+  const totalsByMonth = new Map(months.map((month) => [month, 0]));
+
+  for (const record of records) {
+    if (record.type !== "expense") continue;
+    const month = monthKeyOf(record.date);
+    if (totalsByMonth.has(month)) totalsByMonth.set(month, (totalsByMonth.get(month) ?? 0) + record.amountMinor);
+  }
+
+  return months.map((month) => ({ month, amountMinor: totalsByMonth.get(month) ?? 0 }));
+}
+
 export type BudgetState = "within" | "close" | "over";
 
 export interface BudgetProgress {
@@ -77,32 +95,17 @@ export function budgetProgress(
   records: readonly Transaction[],
   month: string,
 ): BudgetProgress[] {
-  const spentByCategory = new Map<string, number>();
+  const monthBudgets = budgets.filter((budget) => budget.month === month);
+  if (monthBudgets.length === 0) return [];
 
-  for (const record of recordsForMonth(records, month)) {
-    if (record.type !== "expense") continue;
-    spentByCategory.set(
-      record.categoryId,
-      (spentByCategory.get(record.categoryId) ?? 0) + record.amountMinor,
-    );
-  }
+  const limitMinor = monthBudgets.reduce((sum, budget) => sum + budget.limitMinor, 0);
+  const spentMinor = recordsForMonth(records, month)
+    .filter((record) => record.type === "expense")
+    .reduce((sum, record) => sum + record.amountMinor, 0);
+  const percentUsed = Math.round((spentMinor / limitMinor) * 100);
+  const state: BudgetState = percentUsed >= 100 ? "over" : percentUsed >= 80 ? "close" : "within";
+  const first = monthBudgets[0];
+  const budget: Budget = { ...first, id: month, categoryId: undefined, limitMinor };
 
-  return budgets
-    .filter((budget) => budget.month === month)
-    .map((budget) => {
-      const spentMinor = spentByCategory.get(budget.categoryId) ?? 0;
-      const percentUsed =
-        budget.limitMinor === 0 ? 0 : Math.round((spentMinor / budget.limitMinor) * 100);
-      const state: BudgetState =
-        percentUsed >= 100 ? "over" : percentUsed >= 80 ? "close" : "within";
-
-      return {
-        budget,
-        spentMinor,
-        remainingMinor: budget.limitMinor - spentMinor,
-        percentUsed,
-        state,
-      };
-    })
-    .sort((a, b) => b.percentUsed - a.percentUsed);
+  return [{ budget, spentMinor, remainingMinor: limitMinor - spentMinor, percentUsed, state }];
 }

@@ -7,10 +7,14 @@ import {
   useSaveSettings,
   useSettings,
 } from "../../data/queries";
+import { useAuth } from "../../app/AuthContext";
+import { httpsCallable } from "firebase/functions";
 import { exportBundleSchema } from "../../domain/schemas";
 import { todayIso } from "../../domain/periods";
-import type { CurrencyCode, ThemePreference, UserSettings } from "../../domain/types";
-import { downloadJson } from "../../lib/download";
+import type { CurrencyCode, ExportBundle, ThemePreference, UserSettings } from "../../domain/types";
+import { downloadJson, downloadText } from "../../lib/download";
+import { firebaseFunctions, senderKitRemindersEnabled } from "../../lib/firebase";
+import { transactionsToCsv } from "../../lib/csv";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { controlClass } from "../../ui/Field";
@@ -34,6 +38,7 @@ const THEMES: ReadonlyArray<{ value: ThemePreference; label: string }> = [
 const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
 
 export function SettingsPage() {
+  const auth = useAuth();
   const settings = useSettings();
   const saveSettings = useSaveSettings();
   const exportData = useExportData();
@@ -43,8 +48,10 @@ export function SettingsPage() {
 
   const [confirmClear, setConfirmClear] = useState(false);
   const [importError, setImportError] = useState("");
+  const [pendingImport, setPendingImport] = useState<ExportBundle | null>(null);
+  const [reminderBusy, setReminderBusy] = useState(false);
 
-  const current: UserSettings = settings.data ?? { currency: "NGN", theme: "system" };
+  const current: UserSettings = settings.data ?? { currency: "NGN", theme: "system", emailReminders: false };
 
   const updateSetting = async (patch: Partial<UserSettings>) => {
     try {
@@ -62,6 +69,31 @@ export function SettingsPage() {
       notify("Backup downloaded.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "The backup could not be created.", "error");
+    }
+  };
+
+  const handleCsvExport = async () => {
+    try {
+      const bundle = await exportData.mutateAsync();
+      downloadText(`meenpocket-transactions-${todayIso()}.csv`, transactionsToCsv(bundle.transactions), "text/csv;charset=utf-8");
+      notify("Transactions downloaded as CSV.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Transactions could not be exported.", "error");
+    }
+  };
+
+  const handleReminder = async () => {
+    if (!firebaseFunctions) return;
+    setReminderBusy(true);
+    try {
+      const send = httpsCallable(firebaseFunctions, "sendMonthlyReminder");
+      const result = await send({});
+      const status = (result.data as { status?: string }).status;
+      notify(status === "already-requested" ? "This month’s reminder was already requested." : "Reminder request accepted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "The reminder could not be requested.", "error");
+    } finally {
+      setReminderBusy(false);
     }
   };
 
@@ -87,10 +119,17 @@ export function SettingsPage() {
       return;
     }
 
+    setPendingImport(result.data);
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImport) return;
     try {
-      await importData.mutateAsync(result.data);
+      await importData.mutateAsync(pendingImport);
+      setPendingImport(null);
       notify("Backup restored. Your ledger has been replaced.");
     } catch (error) {
+      setPendingImport(null);
       setImportError(error instanceof Error ? error.message : "The backup could not be restored.");
     }
   };
@@ -110,7 +149,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="Preferences"
         title="Settings"
-        description="Appearance, currency and a copy of the data held in this browser."
+        description={auth.configured ? "Appearance, currency and a portable copy of your account data." : "Appearance, currency and copies of the data held in this browser."}
       />
 
       <Panel title="Appearance" description="The interface follows your system unless you choose otherwise.">
@@ -150,82 +189,4 @@ export function SettingsPage() {
           <select
             id="settings-currency"
             value={current.currency}
-            onChange={(event) =>
-              void updateSetting({ currency: event.target.value as CurrencyCode })
-            }
-            className={controlClass}
-          >
-            {CURRENCIES.map((currency) => (
-              <option key={currency.value} value={currency.value}>
-                {currency.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </Panel>
-
-      <Panel
-        title="Your data"
-        description="A backup is the only copy that leaves this browser, and only when you download it."
-      >
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={handleExport} disabled={exportData.isPending}>
-              {exportData.isPending ? "Preparing…" : "Export JSON backup"}
-            </Button>
-            <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-line-strong bg-surface px-3.5 text-sm font-medium text-ink hover:bg-raised">
-              Import a backup
-              <input
-                type="file"
-                accept="application/json,.json"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void handleImport(file);
-                }}
-              />
-            </label>
-            <Button variant="danger" onClick={() => setConfirmClear(true)}>
-              Clear local records
-            </Button>
-          </div>
-
-          <p className="text-sm text-muted">
-            Importing replaces every transaction and budget on this device with the contents of the
-            file. Clearing removes them permanently.
-          </p>
-
-          {importError && (
-            <p role="alert" className="rounded-md border border-negative/40 px-3 py-2 text-sm text-negative">
-              {importError}
-            </p>
-          )}
-        </div>
-      </Panel>
-
-      <Panel title="Cloud account" description="Not connected in this build.">
-        <div className="space-y-2 text-sm text-muted">
-          <p>
-            Records currently live in this browser only. They are not synced, not shared between
-            devices, and not recoverable if this browser&apos;s storage is cleared without a backup.
-          </p>
-          <p>
-            Firebase sign-in and Firestore sync are the next build stage. Until they are configured
-            and tested, nothing here claims to be an online account.
-          </p>
-        </div>
-      </Panel>
-
-      <ConfirmDialog
-        open={confirmClear}
-        title="Clear every record on this device?"
-        description="All transactions and budgets will be deleted. Export a backup first if you might need them."
-        confirmLabel="Clear records"
-        busy={clearData.isPending}
-        onConfirm={handleClear}
-        onClose={() => setConfirmClear(false)}
-      />
-    </div>
-  );
-}
+           

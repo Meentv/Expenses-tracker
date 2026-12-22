@@ -28,8 +28,8 @@ export interface Budget {
   ownerId: string;
   /** Month the limit applies to, as YYYY-MM. */
   month: string;
-  categoryId: string;
   limitMinor: number;
+  categoryId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +37,7 @@ export interface Budget {
 export interface UserSettings {
   currency: CurrencyCode;
   theme: ThemePreference;
+  emailReminders?: boolean;
 }
 
 export type TransactionDraft = Pick<
@@ -44,7 +45,7 @@ export type TransactionDraft = Pick<
   "type" | "title" | "amountMinor" | "categoryId" | "date" | "notes"
 >;
 
-export type BudgetDraft = Pick<Budget, "month" | "categoryId" | "limitMinor">;
+export type BudgetDraft = Pick<Budget, "month" | "limitMinor">;
 
 export interface ExportBundle {
   version: 1;
