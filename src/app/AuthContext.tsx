@@ -8,10 +8,12 @@ import {
 } from "react";
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithPopup,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -24,6 +26,7 @@ interface AuthContextValue {
   loading: boolean;
   user: User | null;
   signIn(email: string, password: string): Promise<void>;
+  signInWithGoogle(): Promise<void>;
   signUp(email: string, password: string): Promise<void>;
   signOutUser(): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
@@ -52,6 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async signIn(email, password) {
       if (!firebaseAuth) throw new Error("Cloud sign-in is not configured yet.");
       await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+    },
+    async signInWithGoogle() {
+      if (!firebaseAuth) throw new Error("Cloud sign-in is not configured yet.");
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await signInWithPopup(firebaseAuth, provider);
     },
     async signUp(email, password) {
       if (!firebaseAuth) throw new Error("Cloud sign-in is not configured yet.");

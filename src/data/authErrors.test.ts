@@ -11,4 +11,8 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage({ code: "auth/network-request-failed", message: "secret detail" }))
       .not.toContain("secret detail");
   });
+
+  it("explains Google sign-in domain setup errors", () => {
+    expect(authErrorMessage({ code: "auth/unauthorized-domain" })).toMatch(/not approved/i);
+  });
 });

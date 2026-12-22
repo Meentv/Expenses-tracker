@@ -47,6 +47,19 @@ export function AccountPage() {
     }
   };
 
+  const signInWithGoogle = async () => {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      await auth.signInWithGoogle();
+    } catch (cause) {
+      setError(authErrorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (auth.user && !auth.user.emailVerified) {
     return (
       <main className="mx-auto max-w-lg px-4 py-16">
@@ -82,6 +95,14 @@ export function AccountPage() {
         {message && <p role="status" className="text-sm text-positive">{message}</p>}
         {error && <p role="alert" className="text-sm text-negative">{error}</p>}
         <Button type="submit" variant="primary" disabled={busy}>{busy ? "Please wait…" : title}</Button>
+        {mode !== "reset" && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-faint"><span className="h-px flex-1 bg-line" />OR<span className="h-px flex-1 bg-line" /></div>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void signInWithGoogle()}>
+              {busy ? "Please wait…" : "Continue with Google"}
+            </Button>
+          </>
+        )}
       </form>
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted">
         <button type="button" className="underline underline-offset-4" onClick={() => { setMode("sign-in"); setMessage(""); }}>Sign in</button>

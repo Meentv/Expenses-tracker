@@ -1,8 +1,8 @@
-# Firebase setup and current limits
+# Firebase setup for the existing MEENPOCKET project
 
-The app has email/password Firebase Authentication, email verification and reset flows, an owner-scoped Firestore adapter, App Check client support, Cloud Functions, and prototype Firestore rules. Local development can use emulators without a real Firebase project.
+The app uses Firebase project `meenpocket`, web app `1:1061412279371:web:c0eb9987c3bca0d39469ce`, Email/Password Authentication, Google popup sign-in, email verification and reset flows, an owner-scoped Firestore adapter, App Check client support, Cloud Functions, and prototype Firestore rules.
 
-No Firebase account is logged in from the current development environment. No production project, Firestore database, provider, App Check key, SenderKit secret, or deployment has been created or verified. Do not treat cloud mode as ready until the steps below are complete.
+The Firebase web app values are prefilled in `.env.example`. Copy it to `.env.local` to connect the local app. Providers, Firestore database, App Check key, SenderKit secret, and deployment must still be confirmed in Firebase Console before treating cloud mode as ready.
 
 ## Local emulators
 
@@ -28,7 +28,7 @@ Requirements: Node.js 22 or newer and a Firebase CLI compatible Java runtime. At
 
 The demo project ID and fake public keys in `.env.emulator.example` are for emulators only. Never copy those values into a production app.
 
-## Create and connect a development project
+## Connect and enable the existing project
 
 First sign in to Firebase CLI yourself in a terminal that can open a browser:
 
@@ -37,9 +37,11 @@ npx --yes firebase-tools@latest login
 npx --yes firebase-tools@latest login:list
 ```
 
-Choose a unique lowercase project ID, 6–30 characters. Create the project with `projects:create`, then register a Web app and copy its public settings into `.env.local`. Firebase web keys are public app identifiers; never place Admin credentials in `VITE_*` variables.
+Do not create another project. Select `meenpocket`, then run `npx --yes firebase-tools@latest use meenpocket` from the project folder after CLI login. Copy `.env.example` to `.env.local`; it contains the existing Web app configuration. Firebase web keys are public app identifiers; never place Admin credentials in `VITE_*` variables.
 
-In Firebase Console, create the default Firestore database in the Standard edition and select its location before storing real data. The correct region is an account and product choice; it must be selected before deployment. Enable Email/Password in Authentication and add the production and preview domains to Authorized Domains. The current code does not enable Google, Apple, or phone sign-in; configure and verify each provider before adding a UI button. Phone authentication may require a paid Firebase plan and sends real SMS.
+In Firebase Console → Authentication → Sign-in method, enable Email/Password and Google. Choose a support email for Google, then under Authentication → Settings → Authorized domains add `localhost` and the production domain. In Project settings → Your apps, confirm that Web app ID `1:1061412279371:web:c0eb9987c3bca0d39469ce` belongs to this project.
+
+Before deploying rules, run `npx --yes firebase-tools@latest firestore:databases:list --project meenpocket` and inspect the existing database with `firestore:databases:get`. If a database already exists, confirm it is the intended Standard edition database. If none exists, choose the database location in Console before creation; location cannot be changed later. Avoid creating or deploying a database until the intended instance and location are confirmed.
 
 Run `npm run test:rules` against the emulator before deploying rules. Then use Firebase CLI to deploy only rules and indexes after reviewing the real project ID and Firestore database. Do not deploy sample rules to a project containing other applications.
 

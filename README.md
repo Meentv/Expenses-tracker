@@ -11,7 +11,7 @@ MEENPOCKET is a personal ledger for recording income and expenses, checking the 
 - Supports one overall budget for each month.
 - Exports and imports a validated JSON backup and provides formula-safe CSV transaction export.
 - Supports local browser mode when Firebase configuration is absent.
-- Supports Firebase email/password accounts, email verification, password reset and owner-scoped Firestore after project settings are supplied.
+- Supports Firebase email/password accounts, Google popup sign-in, email verification, password reset and owner-scoped Firestore when the project providers and database are enabled.
 
 All money values use integer minor units. A user never supplies an owner ID to select Firestore records; the current Firebase Authentication UID determines the path.
 
@@ -25,6 +25,10 @@ npm run dev
 ```
 
 Local mode saves data in browser local storage. It does not encrypt or sync those records. Export a backup before clearing browser storage.
+
+## Connect the existing Firebase project
+
+The existing project ID is `meenpocket` and the registered web app ID is `1:1061412279371:web:c0eb9987c3bca0d39469ce`. The checked-in `.env.example` contains the public Web app config; `.env.local` is ignored by Git and is prepared for local use. In Firebase Console, enable Email/Password and Google under Authentication → Sign-in method, and add `localhost` to Authorized domains. Then create the Standard Firestore database in a location you choose and deploy the reviewed rules only after checking the target project. See [Firebase setup](docs/FIREBASE-INTEGRATION.md).
 
 ## Use Firebase emulators
 

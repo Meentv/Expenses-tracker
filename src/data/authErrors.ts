@@ -12,6 +12,10 @@ export function authErrorMessage(error: unknown): string {
     "auth/too-many-requests": "Too many attempts. Wait a little and try again.",
     "auth/network-request-failed": "Connection failed. Check your internet and try again.",
     "auth/invalid-email": "Enter a valid email address.",
+    "auth/unauthorized-domain": "This website address is not approved for sign-in in Firebase yet.",
+    "auth/popup-blocked": "Allow sign-in pop-ups for this website, then try again.",
+    "auth/popup-closed-by-user": "Google sign-in was closed before it finished.",
+    "auth/account-exists-with-different-credential": "An account already uses this email. Sign in with its existing method first.",
   };
 
   return messages[code] ?? "Your account request could not be completed. Please try again.";
